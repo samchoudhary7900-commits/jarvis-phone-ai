@@ -9,26 +9,30 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = process.env.PORT || 3000;
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const MODEL_NAME = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
-let chatHistory = [];
+let previousInteractionId = null;
 
-function buildGeminiAuth(apiKey) {
-  const isBearerKey = apiKey.startsWith('AQ.') || apiKey.startsWith('ya29.');
-  if (isBearerKey) {
-    return {
-      url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      }
-    };
+function extractReplyText(data) {
+  if (typeof data?.output === 'string' && data.output.trim()) {
+    return data.output.trim();
   }
-  return {
-    url: `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    headers: {
-      'Content-Type': 'application/json'
+  const list = Array.isArray(data?.outputs)
+    ? data.outputs
+    : Array.isArray(data?.output)
+      ? data.output
+      : [];
+
+  const textParts = [];
+  for (const item of list) {
+    if (typeof item?.text === 'string') textParts.push(item.text);
+    if (Array.isArray(item?.content)) {
+      for (const c of item.content) {
+        if (typeof c?.text === 'string') textParts.push(c.text);
+      }
     }
-  };
+  }
+  return textParts.join('').trim();
 }
 
 app.post('/api/chat', async (req, res) => {
@@ -43,50 +47,54 @@ app.post('/api/chat', async (req, res) => {
     });
   }
 
-  const userTurn = { role: 'user', parts: [{ text: String(message).trim() }] };
-  const nextHistory = [...chatHistory, userTurn].slice(-10);
+  const promptText = String(message).trim();
 
   try {
-    const { url, headers } = buildGeminiAuth(GEMINI_API_KEY);
+    const body = {
+      model: MODEL_NAME,
+      system_instruction:
+        'Tum JARVIS ho, ek smart, friendly aur concise personal AI assistant. Hinglish ya Hindi mein natural aur chhote jawab do taaki voice mein sunna accha lage. Markdown symbols (*, #, etc.) avoid karo.',
+      input: promptText
+    };
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: 'Tum JARVIS ho, ek smart, friendly aur concise personal AI assistant. Hinglish ya Hindi mein natural aur chhote jawab do taaki voice mein sunna accha lage. Markdown symbols (*, #, etc.) avoid karo.'
-            }
-          ]
+    if (previousInteractionId) {
+      body.previous_interaction_id = previousInteractionId;
+    }
+
+    const response = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/interactions',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': GEMINI_API_KEY
         },
-        contents: nextHistory
-      })
-    });
+        body: JSON.stringify(body)
+      }
+    );
 
     const data = await response.json();
 
     if (!response.ok) {
       const apiMsg = data?.error?.message || `Gemini HTTP ${response.status}`;
-      console.error('Gemini API error:', response.status, JSON.stringify(data));
+      console.error('Interactions API error:', response.status, JSON.stringify(data));
       return res.status(response.status).json({
         reply: `Gemini error: ${apiMsg}`
       });
     }
 
-    const reply = data?.candidates?.[0]?.content?.parts
-      ?.map((p) => p?.text || '')
-      .join('')
-      .trim();
+    const reply = extractReplyText(data);
+    if (data?.id) {
+      previousInteractionId = data.id;
+    }
 
     if (!reply) {
-      console.error('Empty Gemini response:', JSON.stringify(data));
+      console.error('Empty Interactions response:', JSON.stringify(data));
       return res.status(502).json({
         reply: 'Maaf kijiye, mujhe jawab samajh nahi aaya.'
       });
     }
 
-    chatHistory = [...nextHistory, { role: 'model', parts: [{ text: reply }] }].slice(-10);
     res.json({ reply });
   } catch (err) {
     console.error('Server error:', err);
@@ -95,7 +103,7 @@ app.post('/api/chat', async (req, res) => {
 });
 
 app.post('/api/reset', (req, res) => {
-  chatHistory = [];
+  previousInteractionId = null;
   res.json({ status: 'Memory cleared' });
 });
 
