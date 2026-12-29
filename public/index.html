@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>JARVIS AI</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body {
+      background: #050a14;
+      color: #e0f7ff;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 20px;
+      overflow: hidden;
+    }
+    .header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      letter-spacing: 2px;
+      color: #00e5ff;
+    }
+    .reset-btn {
+      background: transparent;
+      border: 1px solid #00e5ff55;
+      color: #00e5ff;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .orb-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .orb {
+      width: 160px;
+      height: 160px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #00e5ff 0%, #0066ff 45%, #050a14 75%);
+      box-shadow: 0 0 40px #00e5ff66, inset 0 0 30px #00e5ff88;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+      user-select: none;
+    }
+    .orb.listening {
+      animation: pulse 1.2s infinite;
+      box-shadow: 0 0 70px #00ffaa, inset 0 0 40px #00ffaa;
+      background: radial-gradient(circle, #00ffaa 0%, #0088ff 50%, #050a14 80%);
+    }
+    .orb.speaking {
+      animation: pulse 0.8s infinite;
+      box-shadow: 0 0 70px #00e5ff, inset 0 0 40px #ffffff;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); }
+    }
+    .status {
+      font-size: 13px;
+      letter-spacing: 1.5px;
+      color: #88d8f0;
+      text-transform: uppercase;
+    }
+    .transcript {
+      width: 100%;
+      max-width: 420px;
+      min-height: 90px;
+      max-height: 180px;
+      overflow-y: auto;
+      text-align: center;
+      font-size: 16px;
+      line-height: 1.5;
+      padding: 12px;
+      background: rgba(0, 229, 255, 0.06);
+      border: 1px solid rgba(0, 229, 255, 0.2);
+      border-radius: 12px;
+    }
+    .input-bar {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      gap: 8px;
+    }
+    input {
+      flex: 1;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #00e5ff44;
+      background: #0b1628;
+      color: #fff;
+      font-size: 15px;
+      outline: none;
+    }
+    button.send-btn {
+      padding: 0 18px;
+      border-radius: 10px;
+      border: none;
+      background: #00e5ff;
+      color: #050a14;
+      font-weight: bold;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <span>J.A.R.V.I.S.</span>
+    <button class="reset-btn" onclick="resetMemory()">Clear</button>
+  </div>
+
+  <div class="orb-container">
+    <div id="orb" class="orb" onclick="toggleMic()">
+      <span style="font-size: 13px; font-weight: bold; letter-spacing: 2px;">TAP</span>
+    </div>
+    <div id="status" class="status">Ready</div>
+    <div id="output" class="transcript">Orb par tap karein aur boliye...</div>
+  </div>
+
+  <div class="input-bar">
+    <input id="textInput" type="text" placeholder="Ya yahan type karein..." onkeypress="if(event.key==='Enter') sendText()" />
+    <button class="send-btn" onclick="sendText()">Send</button>
+  </div>
+
+  <script>
+    const orb = document.getElementById('orb');
+    const statusEl = document.getElementById('status');
+    const outputEl = document.getElementById('output');
+    const textInput = document.getElementById('textInput');
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition;
+    let isListening = false;
+
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.lang = 'en-IN';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        isListening = true;
+        orb.classList.add('listening');
+        orb.classList.remove('speaking');
+        statusEl.textContent = 'Listening...';
+      };
+
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        outputEl.textContent = `"${text}"`;
+        askJarvis(text);
+      };
+
+      recognition.onerror = (e) => {
+        statusEl.textContent = 'Mic error: ' + e.error;
+        stopMicUI();
+      };
+
+      recognition.onend = () => {
+        stopMicUI();
+      };
+    }
+
+    function stopMicUI() {
+      isListening = false;
+      orb.classList.remove('listening');
+    }
+
+    function toggleMic() {
+      window.speechSynthesis.cancel();
+      if (!recognition) {
+        statusEl.textContent = 'Voice not supported, use text';
+        return;
+      }
+      if (isListening) {
+        recognition.stop();
+      } else {
+        recognition.start();
+      }
+    }
+
+    function sendText() {
+      const msg = textInput.value.trim();
+      if (!msg) return;
+      textInput.value = '';
+      outputEl.textContent = `"${msg}"`;
+      askJarvis(msg);
+    }
+
+    async function askJarvis(message) {
+      statusEl.textContent = 'Thinking...';
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message })
+        });
+        const data = await res.json();
+        outputEl.textContent = data.reply;
+        speak(data.reply);
+      } catch (err) {
+        statusEl.textContent = 'Connection Error';
+        outputEl.textContent = 'Server se connect nahi ho paya.';
+      }
+    }
+
+    function speak(text) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'hi-IN';
+      utter.rate = 1.05;
+      utter.pitch = 0.95;
+
+      utter.onstart = () => {
+        orb.classList.add('speaking');
+        statusEl.textContent = 'Speaking...';
+      };
+      utter.onend = () => {
+        orb.classList.remove('speaking');
+        statusEl.textContent = 'Ready';
+      };
+
+      window.speechSynthesis.speak(utter);
+    }
+
+    async function resetMemory() {
+      await fetch('/api/reset', { method: 'POST' });
+      outputEl.textContent = 'Memory clear ho gayi.';
+      statusEl.textContent = 'Ready';
+    }
+  </script>
+</body>
+</html>
